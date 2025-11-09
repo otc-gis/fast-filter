@@ -37,8 +37,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
       // Build the queryParams, with the configured filterField and the value
       // that has been typed into the TextInput by the user
+      // If the input is empty, return all data (including nulls) using '1=1'
       const queryParams: SqlQueryParams = {
-        where: `${props.config.filterField} LIKE '%${evt.target.value}%'`
+        where: evt.target.value ? `${props.config.filterField} LIKE '%${evt.target.value}%'` : '1=1'
       }
 
       // Filter the data source using updateQueryParams function.
