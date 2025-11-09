@@ -29,6 +29,30 @@ const { useState, useEffect } = React
 export default function (props: AllWidgetProps<IMConfig>) {
   const [selectedField, setSelectedField] = useState<string>('')
   const [filterValue, setFilterValue] = useState<string>('')
+  const [fieldAliases, setFieldAliases] = useState<{ [fieldName: string]: string }>({})
+
+  // Fetch field aliases from the data source
+  useEffect(() => {
+    if (props.useDataSources && props.useDataSources.length > 0) {
+      const dsManager = DataSourceManager.getInstance()
+      const useDataSource = props.useDataSources[0]
+      const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
+
+      if (ds && ds.getSchema()) {
+        const schema = ds.getSchema()
+        const aliasMap: { [fieldName: string]: string } = {}
+
+        if (schema.fields) {
+          Object.keys(schema.fields).forEach((fieldName) => {
+            const field = schema.fields[fieldName]
+            aliasMap[fieldName] = field.alias || fieldName
+          })
+        }
+
+        setFieldAliases(aliasMap)
+      }
+    }
+  }, [props.useDataSources])
 
   // Set the default field when the component mounts or when defaultField changes
   useEffect(() => {
@@ -82,24 +106,25 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
   if (props.config.filterFields && props.config.filterFields.length > 0) {
     // If filterFields are configured, show the integrated field dropdown and text input
+    const selectedFieldAlias = fieldAliases[selectedField] || selectedField
+
     mainContent = <div>
       <InputGroup>
         <Select
           value={selectedField}
           onChange={fieldSelectChangeHandler}
           placeholder="Field..."
-          size="sm"
           style={{ width: '150px', flex: 'none' }}
         >
           {props.config.filterFields.map((field) => (
             <Option key={field} value={field}>
-              {field}
+              {fieldAliases[field] || field}
             </Option>
           ))}
         </Select>
         <TextInput
           value={filterValue}
-          placeholder={selectedField ? `Filter ${selectedField}...` : 'Select a field first...'}
+          placeholder={selectedField ? `Filter ${selectedFieldAlias}...` : 'Select a field first...'}
           onChange={(e) => { textInputChangeHandler(e) }}
           disabled={!selectedField}
         />
