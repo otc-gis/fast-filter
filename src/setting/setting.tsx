@@ -44,12 +44,23 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
     })
   }
 
-  // When a field is chosen from the dropdown, save it to the settings.
+  // When fields are chosen from the dropdown, save them to the settings.
   const fieldsListChangeHandler = (evt) => {
+    if (evt) {
+      const fieldNames = evt.map((field) => field.name)
+      props.onSettingChange({
+        id: props.id,
+        config: props.config.set('filterFields', fieldNames)
+      })
+    }
+  }
+
+  // When the default field is chosen, save it to the settings.
+  const defaultFieldChangeHandler = (evt) => {
     if (evt && evt.length === 1) {
       props.onSettingChange({
         id: props.id,
-        config: props.config.set('filterField', evt[0].name)
+        config: props.config.set('defaultField', evt[0].name)
       })
     }
   }
@@ -91,7 +102,27 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
                 useDataSources={props.useDataSources}
                 types={supportedFieldTypes}
                 onChange={fieldsListChangeHandler}
-                selectedFields={Immutable([props.config.filterField])}
+                selectedFields={Immutable(props.config.filterFields || [])}
+                isMultiple={true}
+                isSearchInputHidden={false}
+                isDataSourceDropDownHidden
+                useDropdown
+              />
+            </SettingRow>
+          </SettingSection>
+        }
+
+        {props.useDataSources && props.useDataSources.length > 0 && props.config.filterFields && props.config.filterFields.length > 0 &&
+          <SettingSection
+            className="default-field-selector-section"
+            title="Default Field"
+          >
+            <SettingRow>
+              <FieldSelector
+                useDataSources={props.useDataSources}
+                types={supportedFieldTypes}
+                onChange={defaultFieldChangeHandler}
+                selectedFields={Immutable(props.config.defaultField ? [props.config.defaultField] : [])}
                 isMultiple={false}
                 isSearchInputHidden={false}
                 isDataSourceDropDownHidden

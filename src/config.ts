@@ -21,7 +21,8 @@
 import type { ImmutableObject } from 'seamless-immutable'
 
 export interface Config {
-  filterField: string
+  filterFields: string[]
+  defaultField: string
 }
 
 export type IMConfig = ImmutableObject<Config>

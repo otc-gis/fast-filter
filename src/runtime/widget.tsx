@@ -18,16 +18,30 @@
   A copy of the license is available in the repository's
   LICENSE file.
 */
-import { type AllWidgetProps, jsx, type FeatureLayerDataSource, type SqlQueryParams, DataSourceManager } from 'jimu-core'
+import { type AllWidgetProps, jsx, type FeatureLayerDataSource, type SqlQueryParams, DataSourceManager, React } from 'jimu-core'
 import type { IMConfig } from '../config'
-import { TextInput, WidgetPlaceholder } from 'jimu-ui'
+import { TextInput, WidgetPlaceholder, Select, Option, InputGroup } from 'jimu-ui'
 
 import defaultMessages from './translations/default'
 const alertIcon = require('./assets/alert.svg')
+const { useState, useEffect } = React
 
 export default function (props: AllWidgetProps<IMConfig>) {
+  const [selectedField, setSelectedField] = useState<string>('')
+  const [filterValue, setFilterValue] = useState<string>('')
+
+  // Set the default field when the component mounts or when defaultField changes
+  useEffect(() => {
+    if (props.config.defaultField && !selectedField) {
+      setSelectedField(props.config.defaultField)
+    }
+  }, [props.config.defaultField, selectedField])
+
   const textInputChangeHandler = (evt) => {
-    if (props.useDataSources.length > 0) {
+    const value = evt.target.value
+    setFilterValue(value)
+
+    if (props.useDataSources.length > 0 && selectedField) {
       // First get the DataSourceManager instance
       const dsManager = DataSourceManager.getInstance()
 
@@ -35,11 +49,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
       const useDataSource = props.useDataSources[0]
       const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
-      // Build the queryParams, with the configured filterField and the value
+      // Build the queryParams, with the selected filterField and the value
       // that has been typed into the TextInput by the user
       // If the input is empty, return all data (including nulls) using '1=1'
       const queryParams: SqlQueryParams = {
-        where: evt.target.value ? `${props.config.filterField} LIKE '%${evt.target.value}%'` : '1=1'
+        where: value ? `${selectedField} LIKE '%${value}%'` : '1=1'
       }
 
       // Filter the data source using updateQueryParams function.
@@ -47,15 +61,50 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
-  // By default, if we have no filterField selected, show a placeholder:
+  const fieldSelectChangeHandler = (evt) => {
+    setSelectedField(evt.target.value)
+    setFilterValue('')  // Clear the filter input when field changes
+
+    // Reset the filter when field changes
+    if (props.useDataSources.length > 0) {
+      const dsManager = DataSourceManager.getInstance()
+      const useDataSource = props.useDataSources[0]
+      const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
+      const queryParams: SqlQueryParams = {
+        where: '1=1'
+      }
+      ds.updateQueryParams(queryParams, props.id)
+    }
+  }
+
+  // By default, if we have no filterFields configured, show a placeholder:
   let mainContent = <WidgetPlaceholder icon={alertIcon} message={defaultMessages.chooseAttribute} />
 
-  if (props.config.filterField) {
-    // If fieldField is selected, show the Text Input box to allow filtering.
-    const placeholderText = `${defaultMessages.filterLayer} on ${props.config.filterField} attribute`
-    mainContent = <p>
-      <TextInput placeholder={placeholderText} onChange={(e) => { textInputChangeHandler(e) }} />
-    </p>
+  if (props.config.filterFields && props.config.filterFields.length > 0) {
+    // If filterFields are configured, show the integrated field dropdown and text input
+    mainContent = <div>
+      <InputGroup>
+        <Select
+          value={selectedField}
+          onChange={fieldSelectChangeHandler}
+          placeholder="Field..."
+          size="sm"
+          style={{ width: '150px', flex: 'none' }}
+        >
+          {props.config.filterFields.map((field) => (
+            <Option key={field} value={field}>
+              {field}
+            </Option>
+          ))}
+        </Select>
+        <TextInput
+          value={filterValue}
+          placeholder={selectedField ? `Filter ${selectedField}...` : 'Select a field first...'}
+          onChange={(e) => { textInputChangeHandler(e) }}
+          disabled={!selectedField}
+        />
+      </InputGroup>
+    </div>
   };
 
   return (
