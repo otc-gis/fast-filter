@@ -23,6 +23,8 @@ import type { ImmutableObject } from 'seamless-immutable'
 export interface Config {
   filterFields: string[]
   defaultField: string
+  fieldDisplayNames?: { [fieldName: string]: string }
+  placeholderText?: string
 }
 
 export type IMConfig = ImmutableObject<Config>

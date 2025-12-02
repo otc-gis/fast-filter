@@ -25,6 +25,7 @@ import {
   SettingSection,
   SettingRow
 } from 'jimu-ui/advanced/setting-components'
+import { TextInput, Label } from 'jimu-ui'
 import type { IMConfig } from '../config'
 import defaultI18nMessages from './translations/default'
 
@@ -63,6 +64,27 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
         config: props.config.set('defaultField', evt[0].name)
       })
     }
+  }
+
+  // When a field display name is changed, save it to the settings.
+  const fieldDisplayNameChangeHandler = (fieldName: string, displayName: string) => {
+    const currentDisplayNames = props.config.fieldDisplayNames || {}
+    const updatedDisplayNames = {
+      ...currentDisplayNames,
+      [fieldName]: displayName
+    }
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('fieldDisplayNames', updatedDisplayNames)
+    })
+  }
+
+  // When the placeholder text is changed, save it to the settings.
+  const placeholderTextChangeHandler = (text: string) => {
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('placeholderText', text)
+    })
   }
 
   return (
@@ -127,6 +149,40 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
                 isSearchInputHidden={false}
                 isDataSourceDropDownHidden
                 useDropdown
+              />
+            </SettingRow>
+          </SettingSection>
+        }
+
+        {props.useDataSources && props.useDataSources.length > 0 && props.config.filterFields && props.config.filterFields.length > 0 &&
+          <SettingSection
+            className="field-display-names-section"
+            title="Field Display Names"
+          >
+            {props.config.filterFields.map((fieldName) => (
+              <SettingRow key={fieldName} label={`${fieldName}:`}>
+                <TextInput
+                  type="text"
+                  value={props.config.fieldDisplayNames?.[fieldName] || ''}
+                  placeholder={`Default: ${fieldName}`}
+                  onChange={(e) => fieldDisplayNameChangeHandler(fieldName, e.target.value)}
+                />
+              </SettingRow>
+            ))}
+          </SettingSection>
+        }
+
+        {props.useDataSources && props.useDataSources.length > 0 && props.config.filterFields && props.config.filterFields.length > 0 &&
+          <SettingSection
+            className="placeholder-text-section"
+            title="Text Input Placeholder"
+          >
+            <SettingRow label="Custom placeholder text:">
+              <TextInput
+                type="text"
+                value={props.config.placeholderText || ''}
+                placeholder="Default: Filter {field}..."
+                onChange={(e) => placeholderTextChangeHandler(e.target.value)}
               />
             </SettingRow>
           </SettingSection>

@@ -106,7 +106,24 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
   if (props.config.filterFields && props.config.filterFields.length > 0) {
     // If filterFields are configured, show the integrated field dropdown and text input
-    const selectedFieldAlias = fieldAliases[selectedField] || selectedField
+    // Use custom display names if configured, otherwise fall back to aliases or field names
+    const getFieldDisplayName = (field: string) => {
+      return props.config.fieldDisplayNames?.[field] || fieldAliases[field] || field
+    }
+
+    const selectedFieldDisplayName = getFieldDisplayName(selectedField)
+
+    // Use custom placeholder text if configured, otherwise use default format
+    const getPlaceholderText = () => {
+      if (!selectedField) {
+        return 'Select a field first...'
+      }
+      if (props.config.placeholderText) {
+        // Replace {field} with the selected field's display name
+        return props.config.placeholderText.replace('{field}', selectedFieldDisplayName)
+      }
+      return `Filter ${selectedFieldDisplayName}...`
+    }
 
     mainContent = <div>
       <InputGroup>
@@ -118,13 +135,13 @@ export default function (props: AllWidgetProps<IMConfig>) {
         >
           {props.config.filterFields.map((field) => (
             <Option key={field} value={field}>
-              {fieldAliases[field] || field}
+              {getFieldDisplayName(field)}
             </Option>
           ))}
         </Select>
         <TextInput
           value={filterValue}
-          placeholder={selectedField ? `Filter ${selectedFieldAlias}...` : 'Select a field first...'}
+          placeholder={getPlaceholderText()}
           onChange={(e) => { textInputChangeHandler(e) }}
           disabled={!selectedField}
         />
