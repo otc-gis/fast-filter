@@ -28,6 +28,7 @@ export interface Config {
   drawFilteredFeatures?: boolean
   drawThreshold?: number
   mapWidgetId?: string
+  searchAllFields?: boolean
 }
 
 export type IMConfig = ImmutableObject<Config>

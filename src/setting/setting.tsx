@@ -112,6 +112,14 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
     })
   }
 
+  // When the search all fields toggle is changed, save it to the settings.
+  const searchAllFieldsChangeHandler = (evt) => {
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('searchAllFields', evt.target.checked)
+    })
+  }
+
   return (
     <div>
       <div className="widget-setting-get-map-coordinates">
@@ -156,6 +164,27 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
                 useDropdown
               />
             </SettingRow>
+          </SettingSection>
+        }
+
+        {props.useDataSources && props.useDataSources.length > 0 && props.config.filterFields && props.config.filterFields.length > 1 &&
+          <SettingSection
+            className="search-all-fields-section"
+            title="Search Options"
+          >
+            <SettingRow label="Enable 'Search all fields' option:">
+              <Switch
+                checked={props.config.searchAllFields || false}
+                onChange={searchAllFieldsChangeHandler}
+              />
+            </SettingRow>
+            {props.config.searchAllFields &&
+              <SettingRow>
+                <p style={{ fontSize: '12px', color: '#6a6a6a', margin: 0 }}>
+                  Adds "Search all fields" to the dropdown. When selected, searches across all configured fields (comma-separated parsing disabled).
+                </p>
+              </SettingRow>
+            }
           </SettingSection>
         }
 

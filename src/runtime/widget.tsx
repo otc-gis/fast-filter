@@ -295,7 +295,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
     return val.replace(/'/g, "''")
   }
 
-  // Helper function to build WHERE clause from input value
+  // Helper function to build WHERE clause from input value (single field, comma-separated terms)
   const buildWhereClause = (inputValue: string, fieldName: string): string => {
     if (!inputValue || !inputValue.trim()) {
       return '1=1'
@@ -320,11 +320,27 @@ export default function (props: AllWidgetProps<IMConfig>) {
     return conditions.join(' OR ')
   }
 
+  // Helper function to build WHERE clause for searching all configured fields
+  const buildAllFieldsWhereClause = (inputValue: string, fieldNames: string[]): string => {
+    if (!inputValue || !inputValue.trim() || !fieldNames || fieldNames.length === 0) {
+      return '1=1'
+    }
+
+    const escapedValue = escapeSqlValue(inputValue.trim())
+
+    // Build OR clause for each field (single search term across all fields)
+    const conditions = fieldNames.map(fieldName => {
+      return `${fieldName} LIKE '%${escapedValue}%'`
+    })
+
+    return conditions.join(' OR ')
+  }
+
   const textInputChangeHandler = (evt) => {
     const value = evt.target.value
     setFilterValue(value)
 
-    if (props.useDataSources.length > 0 && selectedField) {
+    if (props.useDataSources?.length > 0 && selectedField) {
       // First get the DataSourceManager instance
       const dsManager = DataSourceManager.getInstance()
 
@@ -332,8 +348,15 @@ export default function (props: AllWidgetProps<IMConfig>) {
       const useDataSource = props.useDataSources[0]
       const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
-      // Build the WHERE clause with support for comma-separated values (OR logic)
-      const whereClause = buildWhereClause(value, selectedField)
+      // Build the WHERE clause based on selected field
+      let whereClause: string
+      if (selectedField === '__ALL_FIELDS__') {
+        // Search all fields - single value across all configured fields (no comma parsing)
+        whereClause = buildAllFieldsWhereClause(value, props.config.filterFields)
+      } else {
+        // Single field - comma-separated values supported
+        whereClause = buildWhereClause(value, selectedField)
+      }
 
       const queryParams: SqlQueryParams = {
         where: whereClause
@@ -376,6 +399,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
     // If filterFields are configured, show the integrated field dropdown and text input
     // Use custom display names if configured, otherwise fall back to aliases or field names
     const getFieldDisplayName = (field: string) => {
+      if (field === '__ALL_FIELDS__') {
+        return 'Search all fields'
+      }
       return props.config.fieldDisplayNames?.[field] || fieldAliases[field] || field
     }
 
@@ -385,6 +411,12 @@ export default function (props: AllWidgetProps<IMConfig>) {
     const getPlaceholderText = () => {
       if (!selectedField) {
         return 'Select a field first...'
+      }
+      if (selectedField === '__ALL_FIELDS__') {
+        if (props.config.placeholderText) {
+          return props.config.placeholderText.replace('{field}', 'all fields')
+        }
+        return 'Search all fields...'
       }
       if (props.config.placeholderText) {
         // Replace {field} with the selected field's display name
@@ -401,6 +433,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
           placeholder="Field..."
           style={{ width: '150px', flex: 'none' }}
         >
+          {props.config.searchAllFields && (
+            <Option key="__ALL_FIELDS__" value="__ALL_FIELDS__">
+              Search all fields
+            </Option>
+          )}
           {props.config.filterFields.map((field) => (
             <Option key={field} value={field}>
               {getFieldDisplayName(field)}
