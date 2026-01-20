@@ -26,7 +26,7 @@ import {
   SettingRow,
   MapWidgetSelector
 } from 'jimu-ui/advanced/setting-components'
-import { TextInput, Label, Switch, NumericInput } from 'jimu-ui'
+import { TextInput, Label, Switch, NumericInput, Select, Option } from 'jimu-ui'
 import type { IMConfig } from '../config'
 import defaultI18nMessages from './translations/default'
 
@@ -194,16 +194,26 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
             title="Default Field"
           >
             <SettingRow>
-              <FieldSelector
-                useDataSources={props.useDataSources}
-                types={supportedFieldTypes}
-                onChange={defaultFieldChangeHandler}
-                selectedFields={Immutable(props.config.defaultField ? [props.config.defaultField] : [])}
-                isMultiple={false}
-                isSearchInputHidden={false}
-                isDataSourceDropDownHidden
-                useDropdown
-              />
+              <Select
+                value={props.config.defaultField || ''}
+                onChange={(e) => {
+                  props.onSettingChange({
+                    id: props.id,
+                    config: props.config.set('defaultField', e.target.value)
+                  })
+                }}
+                placeholder="Select default field..."
+                style={{ width: '100%' }}
+              >
+                {props.config.searchAllFields && (
+                  <Option value="__ALL_FIELDS__">Search all fields</Option>
+                )}
+                {props.config.filterFields.map((fieldName) => (
+                  <Option key={fieldName} value={fieldName}>
+                    {props.config.fieldDisplayNames?.[fieldName] || fieldName}
+                  </Option>
+                ))}
+              </Select>
             </SettingRow>
           </SettingSection>
         }
