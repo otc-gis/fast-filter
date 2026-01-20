@@ -25,6 +25,9 @@ export interface Config {
   defaultField: string
   fieldDisplayNames?: { [fieldName: string]: string }
   placeholderText?: string
+  drawFilteredFeatures?: boolean
+  drawThreshold?: number
+  mapWidgetId?: string
 }
 
 export type IMConfig = ImmutableObject<Config>

@@ -23,9 +23,10 @@ import type { AllWidgetSettingProps } from 'jimu-for-builder'
 import { DataSourceSelector, FieldSelector } from 'jimu-ui/advanced/data-source-selector'
 import {
   SettingSection,
-  SettingRow
+  SettingRow,
+  MapWidgetSelector
 } from 'jimu-ui/advanced/setting-components'
-import { TextInput, Label } from 'jimu-ui'
+import { TextInput, Label, Switch, NumericInput } from 'jimu-ui'
 import type { IMConfig } from '../config'
 import defaultI18nMessages from './translations/default'
 
@@ -84,6 +85,30 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
     props.onSettingChange({
       id: props.id,
       config: props.config.set('placeholderText', text)
+    })
+  }
+
+  // When the draw filtered features toggle is changed, save it to the settings.
+  const drawFilteredFeaturesChangeHandler = (evt) => {
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('drawFilteredFeatures', evt.target.checked)
+    })
+  }
+
+  // When the draw threshold is changed, save it to the settings.
+  const drawThresholdChangeHandler = (value: number) => {
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('drawThreshold', value)
+    })
+  }
+
+  // When the map widget is changed, save it to the settings.
+  const mapWidgetChangeHandler = (useMapWidgetIds: string[]) => {
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('mapWidgetId', useMapWidgetIds?.[0] || null)
     })
   }
 
@@ -185,6 +210,39 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
                 onChange={(e) => placeholderTextChangeHandler(e.target.value)}
               />
             </SettingRow>
+          </SettingSection>
+        }
+
+        {props.useDataSources && props.useDataSources.length > 0 && props.config.filterFields && props.config.filterFields.length > 0 &&
+          <SettingSection
+            className="draw-features-section"
+            title="Draw Filtered Features"
+          >
+            <SettingRow label="Draw shapes on map:">
+              <Switch
+                checked={props.config.drawFilteredFeatures || false}
+                onChange={drawFilteredFeaturesChangeHandler}
+              />
+            </SettingRow>
+            {props.config.drawFilteredFeatures &&
+              <SettingRow label="Max features to draw:">
+                <NumericInput
+                  value={props.config.drawThreshold || 100}
+                  min={1}
+                  max={10000}
+                  onChange={drawThresholdChangeHandler}
+                  style={{ width: '100px' }}
+                />
+              </SettingRow>
+            }
+            {props.config.drawFilteredFeatures &&
+              <SettingRow flow="wrap" label="Select map widget:">
+                <MapWidgetSelector
+                  useMapWidgetIds={props.config.mapWidgetId ? [props.config.mapWidgetId] : []}
+                  onSelect={mapWidgetChangeHandler}
+                />
+              </SettingRow>
+            }
           </SettingSection>
         }
 
