@@ -290,18 +290,39 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }, [jimuMapView])
 
+  // Helper function to escape single quotes for SQL
+  const escapeSqlValue = (val: string): string => {
+    return val.replace(/'/g, "''")
+  }
+
+  // Helper function to build WHERE clause from input value
+  const buildWhereClause = (inputValue: string, fieldName: string): string => {
+    if (!inputValue || !inputValue.trim()) {
+      return '1=1'
+    }
+
+    // Split by comma, trim whitespace, filter empty items
+    const terms = inputValue
+      .split(',')
+      .map(term => term.trim())
+      .filter(term => term.length > 0)
+
+    if (terms.length === 0) {
+      return '1=1'
+    }
+
+    // Build OR clause for each term
+    const conditions = terms.map(term => {
+      const escapedTerm = escapeSqlValue(term)
+      return `${fieldName} LIKE '%${escapedTerm}%'`
+    })
+
+    return conditions.join(' OR ')
+  }
+
   const textInputChangeHandler = (evt) => {
     const value = evt.target.value
     setFilterValue(value)
-
-    console.log('[FilterWidget] textInputChangeHandler', {
-      value,
-      hasDataSources: props.useDataSources?.length > 0,
-      selectedField,
-      drawEnabled: props.config.drawFilteredFeatures,
-      mapWidgetId: props.config.mapWidgetId,
-      hasJimuMapView: !!jimuMapView
-    })
 
     if (props.useDataSources.length > 0 && selectedField) {
       // First get the DataSourceManager instance
@@ -311,10 +332,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
       const useDataSource = props.useDataSources[0]
       const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
-      // Build the queryParams, with the selected filterField and the value
-      // that has been typed into the TextInput by the user
-      // If the input is empty, return all data (including nulls) using '1=1'
-      const whereClause = value ? `${selectedField} LIKE '%${value}%'` : '1=1'
+      // Build the WHERE clause with support for comma-separated values (OR logic)
+      const whereClause = buildWhereClause(value, selectedField)
+
       const queryParams: SqlQueryParams = {
         where: whereClause
       }
