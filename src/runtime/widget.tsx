@@ -20,7 +20,8 @@
 */
 import { type AllWidgetProps, jsx, type FeatureLayerDataSource, type SqlQueryParams, DataSourceManager, React } from 'jimu-core'
 import type { IMConfig } from '../config'
-import { TextInput, WidgetPlaceholder, Select, Option, InputGroup } from 'jimu-ui'
+import { TextInput, WidgetPlaceholder, Select, Option, InputGroup, Button } from 'jimu-ui'
+import { SearchOutlined } from 'jimu-icons/outlined/editor/search'
 import { JimuMapViewComponent, type JimuMapView, loadArcGISJSAPIModules } from 'jimu-arcgis'
 
 import defaultMessages from './translations/default'
@@ -392,25 +393,13 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
-  // Handle Enter key press to select first result
-  const handleKeyDown = async (evt: React.KeyboardEvent) => {
-    console.log('[FilterWidget] handleKeyDown called', {
-      key: evt.key,
-      selectFirstOnEnter: props.config.selectFirstOnEnter,
+  // Select first result function - used by both Enter key and search button
+  const selectFirstResult = async () => {
+    console.log('[FilterWidget] selectFirstResult called', {
       filterValue,
       selectedField,
       hasDataSources: !!props.useDataSources?.length
     })
-
-    if (evt.key !== 'Enter') {
-      console.log('[FilterWidget] Key is not Enter, ignoring')
-      return
-    }
-
-    if (!props.config.selectFirstOnEnter) {
-      console.log('[FilterWidget] selectFirstOnEnter is not enabled')
-      return
-    }
 
     if (!filterValue) {
       console.log('[FilterWidget] No filter value entered')
@@ -435,7 +424,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
     })
 
     if (!currentMapView?.view) {
-      console.log('[FilterWidget] No map view available for select first on Enter')
+      console.log('[FilterWidget] No map view available for select first')
       return
     }
 
@@ -458,7 +447,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
       whereClause = buildWhereClause(filterValue, selectedField)
     }
 
-    console.log('[FilterWidget] Built WHERE clause for Enter', { whereClause })
+    console.log('[FilterWidget] Built WHERE clause for select first', { whereClause })
 
     try {
       const layer = ds.layer as __esri.FeatureLayer
@@ -591,6 +580,26 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
+  // Handle Enter key press to select first result
+  const handleKeyDown = async (evt: React.KeyboardEvent) => {
+    if (evt.key !== 'Enter') {
+      return
+    }
+
+    if (!props.config.selectFirstOnEnter) {
+      return
+    }
+
+    console.log('[FilterWidget] Enter key pressed, selecting first result')
+    await selectFirstResult()
+  }
+
+  // Handle search button click
+  const handleSearchButtonClick = async () => {
+    console.log('[FilterWidget] Search button clicked, selecting first result')
+    await selectFirstResult()
+  }
+
   // By default, if we have no filterFields configured, show a placeholder:
   let mainContent = <WidgetPlaceholder icon={alertIcon} message={defaultMessages.chooseAttribute} />
 
@@ -650,6 +659,16 @@ export default function (props: AllWidgetProps<IMConfig>) {
           onKeyDown={handleKeyDown}
           disabled={!selectedField}
         />
+        {props.config.selectFirstOnEnter && (
+          <Button
+            icon
+            onClick={handleSearchButtonClick}
+            disabled={!selectedField || !filterValue}
+            title="Select first result"
+          >
+            <SearchOutlined />
+          </Button>
+        )}
       </InputGroup>
     </div>
   };
