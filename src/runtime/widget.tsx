@@ -22,6 +22,7 @@ import { type AllWidgetProps, jsx, type FeatureLayerDataSource, type SqlQueryPar
 import type { IMConfig } from '../config'
 import { TextInput, WidgetPlaceholder, Select, Option, InputGroup, Button } from 'jimu-ui'
 import { SearchOutlined } from 'jimu-icons/outlined/editor/search'
+import { CloseOutlined } from 'jimu-icons/outlined/editor/close'
 import { JimuMapViewComponent, type JimuMapView, loadArcGISJSAPIModules } from 'jimu-arcgis'
 
 import defaultMessages from './translations/default'
@@ -41,8 +42,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const [filterValue, setFilterValue] = useState<string>('')
   const [fieldAliases, setFieldAliases] = useState<{ [fieldName: string]: string }>({})
   const [jimuMapView, setJimuMapView] = useState<JimuMapView>(null)
-  const [modulesLoaded, setModulesLoaded] = useState<boolean>(false)
   const jimuMapViewRef = useRef<JimuMapView>(null)
+  const initialExtentRef = useRef<__esri.Extent>(null)
 
   // Load ArcGIS modules on mount
   useEffect(() => {
@@ -54,13 +55,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
         'esri/symbols/SimpleMarkerSymbol'
       ]).then(([Graphic, SimpleFillSymbol, SimpleLineSymbol, SimpleMarkerSymbol]) => {
         arcgisModules = { Graphic, SimpleFillSymbol, SimpleLineSymbol, SimpleMarkerSymbol }
-        setModulesLoaded(true)
-        console.log('[FilterWidget] ArcGIS modules loaded successfully')
       }).catch(err => {
         console.error('[FilterWidget] Failed to load ArcGIS modules:', err)
       })
-    } else {
-      setModulesLoaded(true)
     }
   }, [])
 
@@ -96,63 +93,39 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
   // Handle map view activation
   const onActiveViewChange = (jmv: JimuMapView) => {
-    console.log('[FilterWidget] onActiveViewChange called', { jmv, hasView: !!jmv?.view })
     if (jmv) {
       setJimuMapView(jmv)
-      jimuMapViewRef.current = jmv  // Also store in ref for immediate access
-
-      // Log view status - we'll use view.graphics directly for drawing
-      console.log('[FilterWidget] Map view ready, using view.graphics for drawing', {
-        hasViewGraphics: !!jmv.view?.graphics,
-        currentGraphicsCount: jmv.view?.graphics?.length || 0
-      })
+      jimuMapViewRef.current = jmv
+      // Store initial extent if not already stored
+      if (!initialExtentRef.current && jmv.view?.extent) {
+        initialExtentRef.current = jmv.view.extent.clone()
+      }
     }
   }
 
   // Function to draw filtered features on the map
   const drawFilteredFeatures = async (whereClause: string) => {
-    // Use ref for immediate access (state might not be updated yet)
     const currentMapView = jimuMapViewRef.current
 
-    console.log('[FilterWidget] drawFilteredFeatures called', {
-      whereClause,
-      drawEnabled: props.config.drawFilteredFeatures,
-      hasJimuMapView: !!currentMapView,
-      hasJimuMapViewState: !!jimuMapView,
-      hasViewGraphics: !!currentMapView?.view?.graphics,
-      modulesLoaded: !!arcgisModules
-    })
-
     if (!props.config.drawFilteredFeatures || !currentMapView?.view) {
-      console.log('[FilterWidget] Early return - missing requirements', {
-        drawEnabled: props.config.drawFilteredFeatures,
-        hasMapView: !!currentMapView,
-        hasView: !!currentMapView?.view
-      })
       return
     }
 
-    // Check if modules are loaded
     if (!arcgisModules) {
-      console.log('[FilterWidget] ArcGIS modules not loaded yet, skipping draw')
       return
     }
 
     const { Graphic, SimpleFillSymbol, SimpleLineSymbol, SimpleMarkerSymbol } = arcgisModules
 
-    // Clear existing filter graphics from view.graphics (using attribute to identify them)
+    // Clear existing filter graphics
     const existingFilterGraphics = currentMapView.view.graphics.filter(g => g.attributes?.isFilterHighlight)
     existingFilterGraphics.forEach(g => currentMapView.view.graphics.remove(g))
-    console.log('[FilterWidget] Cleared existing filter graphics from view:', existingFilterGraphics.length)
 
-    // If no filter value, don't draw anything
     if (!whereClause || whereClause === '1=1') {
-      console.log('[FilterWidget] No filter value, skipping draw')
       return
     }
 
     if (!props.useDataSources || props.useDataSources.length === 0) {
-      console.log('[FilterWidget] No data sources configured')
       return
     }
 
@@ -161,60 +134,26 @@ export default function (props: AllWidgetProps<IMConfig>) {
     const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
     if (!ds) {
-      console.log('[FilterWidget] Data source not found')
       return
     }
 
-    console.log('[FilterWidget] Got data source', { dsId: useDataSource.dataSourceId })
-
     try {
       const threshold = props.config.drawThreshold || 100
-
-      // Get the actual FeatureLayer from the DataSource to query with proper geometry
       const layer = ds.layer as __esri.FeatureLayer
       if (!layer) {
-        console.log('[FilterWidget] No FeatureLayer found on data source')
         return
       }
 
-      console.log('[FilterWidget] Got FeatureLayer:', layer.title)
-
-      // Query the FeatureLayer directly for proper geometry objects
       const query = layer.createQuery()
       query.where = whereClause
       query.returnGeometry = true
       query.outFields = ['*']
 
-      console.log('[FilterWidget] Querying FeatureLayer with where:', whereClause)
-
       const queryResult = await layer.queryFeatures(query)
 
       const featureCount = queryResult.features?.length || 0
-      console.log('[FilterWidget] Query result', {
-        hasFeatures: !!queryResult.features,
-        featureCount: featureCount,
-        threshold: threshold
-      })
-
-      if (!queryResult.features || featureCount === 0) {
-        console.log('[FilterWidget] No features returned')
+      if (!queryResult.features || featureCount === 0 || featureCount > threshold) {
         return
-      }
-
-      // Check threshold after getting results
-      if (featureCount > threshold) {
-        console.log('[FilterWidget] Feature count exceeds threshold, skipping draw', { featureCount, threshold })
-        return
-      }
-
-      // Log first feature structure for debugging
-      if (queryResult.features.length > 0) {
-        const firstFeature = queryResult.features[0]
-        console.log('[FilterWidget] First feature structure', {
-          hasGeometry: !!firstFeature.geometry,
-          geometryType: firstFeature.geometry?.type,
-          geometry: firstFeature.geometry
-        })
       }
 
       // Create symbols based on geometry type
@@ -240,11 +179,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
         size: 10
       })
 
-      let graphicsAdded = 0
-
-      // Add graphics for each feature - features from queryFeatures have proper geometry
-      // Add directly to view.graphics for guaranteed visibility
-      queryResult.features.forEach((feature, index) => {
+      // Add graphics for each feature
+      queryResult.features.forEach((feature) => {
         const geometry = feature.geometry
 
         if (geometry) {
@@ -262,18 +198,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
           const graphic = new Graphic({
             geometry: geometry,
             symbol: symbol,
-            attributes: { isFilterHighlight: true }  // Mark for identification
+            attributes: { isFilterHighlight: true }
           })
 
-          // Add directly to view.graphics (always on top)
           currentMapView.view.graphics.add(graphic)
-          graphicsAdded++
         }
-      })
-
-      console.log('[FilterWidget] Graphics added to view.graphics', {
-        graphicsAdded,
-        viewGraphicsCount: currentMapView.view.graphics.length
       })
     } catch (error) {
       console.error('[FilterWidget] Error drawing filtered features:', error)
@@ -284,7 +213,6 @@ export default function (props: AllWidgetProps<IMConfig>) {
   useEffect(() => {
     return () => {
       if (jimuMapViewRef.current?.view?.graphics) {
-        console.log('[FilterWidget] Cleaning up filter graphics')
         const filterGraphics = jimuMapViewRef.current.view.graphics.filter(g => g.attributes?.isFilterHighlight)
         filterGraphics.forEach(g => jimuMapViewRef.current.view.graphics.remove(g))
       }
@@ -302,7 +230,6 @@ export default function (props: AllWidgetProps<IMConfig>) {
       return '1=1'
     }
 
-    // Split by comma, trim whitespace, filter empty items
     const terms = inputValue
       .split(',')
       .map(term => term.trim())
@@ -312,7 +239,6 @@ export default function (props: AllWidgetProps<IMConfig>) {
       return '1=1'
     }
 
-    // Build OR clause for each term
     const conditions = terms.map(term => {
       const escapedTerm = escapeSqlValue(term)
       return `${fieldName} LIKE '%${escapedTerm}%'`
@@ -329,7 +255,6 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
     const escapedValue = escapeSqlValue(inputValue.trim())
 
-    // Build OR clause for each field (single search term across all fields)
     const conditions = fieldNames.map(fieldName => {
       return `${fieldName} LIKE '%${escapedValue}%'`
     })
@@ -342,20 +267,14 @@ export default function (props: AllWidgetProps<IMConfig>) {
     setFilterValue(value)
 
     if (props.useDataSources?.length > 0 && selectedField) {
-      // First get the DataSourceManager instance
       const dsManager = DataSourceManager.getInstance()
-
-      // Get the data source using useDataSource.dataSourceId
       const useDataSource = props.useDataSources[0]
       const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
-      // Build the WHERE clause based on selected field
       let whereClause: string
       if (selectedField === '__ALL_FIELDS__') {
-        // Search all fields - single value across all configured fields (no comma parsing)
         whereClause = buildAllFieldsWhereClause(value, props.config.filterFields)
       } else {
-        // Single field - comma-separated values supported
         whereClause = buildWhereClause(value, selectedField)
       }
 
@@ -363,19 +282,15 @@ export default function (props: AllWidgetProps<IMConfig>) {
         where: whereClause
       }
 
-      // Filter the data source using updateQueryParams function.
       ds.updateQueryParams(queryParams, props.id)
-
-      // Draw filtered features if enabled
       drawFilteredFeatures(whereClause)
     }
   }
 
   const fieldSelectChangeHandler = (evt) => {
     setSelectedField(evt.target.value)
-    setFilterValue('')  // Clear the filter input when field changes
+    setFilterValue('')
 
-    // Reset the filter when field changes
     if (props.useDataSources.length > 0) {
       const dsManager = DataSourceManager.getInstance()
       const useDataSource = props.useDataSources[0]
@@ -393,38 +308,58 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
+  // Clear filter, textbox, and return to initial extent
+  const handleClearFilter = async () => {
+    setFilterValue('')
+
+    if (props.useDataSources?.length > 0) {
+      const dsManager = DataSourceManager.getInstance()
+      const useDataSource = props.useDataSources[0]
+      const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
+
+      // Reset the filter
+      const queryParams: SqlQueryParams = {
+        where: '1=1'
+      }
+      ds.updateQueryParams(queryParams, props.id)
+
+      // Clear selection
+      try {
+        ds.clearSelection()
+      } catch (e) {
+        // Ignore if clearSelection is not available
+      }
+    }
+
+    // Clear filter graphics
+    if (jimuMapViewRef.current?.view?.graphics) {
+      const filterGraphics = jimuMapViewRef.current.view.graphics.filter(g => g.attributes?.isFilterHighlight)
+      filterGraphics.forEach(g => jimuMapViewRef.current.view.graphics.remove(g))
+    }
+
+    // Close popup
+    if (jimuMapViewRef.current?.view?.popup) {
+      try {
+        jimuMapViewRef.current.view.popup.visible = false
+      } catch (e) {
+        // Ignore popup errors
+      }
+    }
+
+    // Return to initial extent
+    if (jimuMapViewRef.current?.view && initialExtentRef.current) {
+      await jimuMapViewRef.current.view.goTo(initialExtentRef.current)
+    }
+  }
+
   // Select first result function - used by both Enter key and search button
   const selectFirstResult = async () => {
-    console.log('[FilterWidget] selectFirstResult called', {
-      filterValue,
-      selectedField,
-      hasDataSources: !!props.useDataSources?.length
-    })
-
-    if (!filterValue) {
-      console.log('[FilterWidget] No filter value entered')
-      return
-    }
-
-    if (!selectedField) {
-      console.log('[FilterWidget] No field selected')
-      return
-    }
-
-    if (!props.useDataSources?.length) {
-      console.log('[FilterWidget] No data sources configured')
+    if (!filterValue || !selectedField || !props.useDataSources?.length) {
       return
     }
 
     const currentMapView = jimuMapViewRef.current
-    console.log('[FilterWidget] Map view check', {
-      hasJimuMapViewRef: !!currentMapView,
-      hasView: !!currentMapView?.view,
-      mapWidgetId: props.config.mapWidgetId
-    })
-
     if (!currentMapView?.view) {
-      console.log('[FilterWidget] No map view available for select first')
       return
     }
 
@@ -433,13 +368,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
     const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
     if (!ds) {
-      console.log('[FilterWidget] Data source not found')
       return
     }
 
-    console.log('[FilterWidget] Data source found', { dsId: useDataSource.dataSourceId })
-
-    // Build the WHERE clause based on selected field
     let whereClause: string
     if (selectedField === '__ALL_FIELDS__') {
       whereClause = buildAllFieldsWhereClause(filterValue, props.config.filterFields)
@@ -447,119 +378,71 @@ export default function (props: AllWidgetProps<IMConfig>) {
       whereClause = buildWhereClause(filterValue, selectedField)
     }
 
-    console.log('[FilterWidget] Built WHERE clause for select first', { whereClause })
-
     try {
       const layer = ds.layer as __esri.FeatureLayer
       if (!layer) {
-        console.log('[FilterWidget] No FeatureLayer found on data source')
         return
       }
 
       // Get sort configuration from data source
       let orderByFields: string[] = []
       try {
-        // Try to get sort info from the data source's current query params
         const currentQueryParams = ds.getCurrentQueryParams()
-        console.log('[FilterWidget] Current query params from data source', {
-          currentQueryParams,
-          hasOrderBy: !!currentQueryParams?.orderByFields
-        })
-
         if (currentQueryParams?.orderByFields) {
           orderByFields = currentQueryParams.orderByFields
         }
 
-        // Also check if there's a configured sort on the data source
         const dsConfig = ds.getDataSourceJson()
-        console.log('[FilterWidget] Data source config', {
-          dsConfig,
-          hasSortOptions: !!dsConfig?.sortOptions
-        })
-
         if (!orderByFields.length && dsConfig?.sortOptions?.length > 0) {
-          // Convert sort options to orderByFields format: "fieldName ASC" or "fieldName DESC"
           orderByFields = dsConfig.sortOptions.map((sort: any) => {
             const direction = sort.order === 'desc' ? 'DESC' : 'ASC'
             return `${sort.fieldName} ${direction}`
           })
         }
       } catch (sortError) {
-        console.log('[FilterWidget] Could not get sort info:', sortError)
+        // Ignore sort errors, proceed without sorting
       }
-
-      console.log('[FilterWidget] Querying for first feature', {
-        layerTitle: layer.title,
-        orderByFields
-      })
 
       // Query for the first matching feature
       const query = layer.createQuery()
       query.where = whereClause
       query.returnGeometry = true
       query.outFields = ['*']
-      query.num = 1  // Only get the first result
+      query.num = 1
 
-      // Apply sort order if configured
       if (orderByFields.length > 0) {
         query.orderByFields = orderByFields
-        console.log('[FilterWidget] Applied sort order to query', { orderByFields })
       }
 
       const queryResult = await layer.queryFeatures(query)
 
-      console.log('[FilterWidget] Query result', {
-        featureCount: queryResult.features?.length || 0,
-        hasFeatures: !!queryResult.features?.length
-      })
-
       if (queryResult.features && queryResult.features.length > 0) {
         const firstFeature = queryResult.features[0]
 
-        console.log('[FilterWidget] First feature', {
-          hasGeometry: !!firstFeature.geometry,
-          geometryType: firstFeature.geometry?.type,
-          attributes: firstFeature.attributes
-        })
-
-        // Select the feature - open popup
-        console.log('[FilterWidget] Opening popup', {
-          hasPopup: !!currentMapView.view.popup,
-          popupType: typeof currentMapView.view.popup,
-          popupMethods: currentMapView.view.popup ? Object.keys(currentMapView.view.popup) : []
-        })
-
-        // Try different methods to open popup
+        // Open popup
         const popupLocation = firstFeature.geometry.type === 'point'
           ? firstFeature.geometry as __esri.Point
           : (firstFeature.geometry as __esri.Polygon | __esri.Polyline).extent?.center
 
         try {
-          // Method 1: Set properties directly
           currentMapView.view.popup.features = [firstFeature]
           currentMapView.view.popup.location = popupLocation
           currentMapView.view.popup.visible = true
-          console.log('[FilterWidget] Popup opened via property assignment')
         } catch (popupError) {
-          console.log('[FilterWidget] Could not open popup:', popupError)
+          // Ignore popup errors
         }
 
         // Select the feature in the data source
         try {
           const objectIdField = layer.objectIdField
           const objectId = firstFeature.attributes[objectIdField]
-          console.log('[FilterWidget] Selecting feature in data source', { objectIdField, objectId })
-
-          // Select the record by its ID in the data source
           ds.selectRecordsByIds([String(objectId)])
-          console.log('[FilterWidget] Feature selected in data source successfully')
         } catch (selectError) {
           console.error('[FilterWidget] Could not select feature:', selectError)
         }
 
         // Zoom to the feature
         if (firstFeature.geometry) {
-          console.log('[FilterWidget] Zooming to feature')
           if (firstFeature.geometry.type === 'point') {
             await currentMapView.view.goTo({
               target: firstFeature.geometry,
@@ -568,12 +451,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
           } else {
             await currentMapView.view.goTo(firstFeature.geometry.extent.expand(1.5))
           }
-          console.log('[FilterWidget] Zoom complete')
         }
-
-        console.log('[FilterWidget] Successfully selected first result on Enter', firstFeature)
-      } else {
-        console.log('[FilterWidget] No features found matching the query')
       }
     } catch (error) {
       console.error('[FilterWidget] Error selecting first result:', error)
@@ -582,30 +460,21 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
   // Handle Enter key press to select first result
   const handleKeyDown = async (evt: React.KeyboardEvent) => {
-    if (evt.key !== 'Enter') {
+    if (evt.key !== 'Enter' || !props.config.selectFirstOnEnter) {
       return
     }
-
-    if (!props.config.selectFirstOnEnter) {
-      return
-    }
-
-    console.log('[FilterWidget] Enter key pressed, selecting first result')
     await selectFirstResult()
   }
 
   // Handle search button click
   const handleSearchButtonClick = async () => {
-    console.log('[FilterWidget] Search button clicked, selecting first result')
     await selectFirstResult()
   }
 
-  // By default, if we have no filterFields configured, show a placeholder:
+  // By default, if we have no filterFields configured, show a placeholder
   let mainContent = <WidgetPlaceholder icon={alertIcon} message={defaultMessages.chooseAttribute} />
 
   if (props.config.filterFields && props.config.filterFields.length > 0) {
-    // If filterFields are configured, show the integrated field dropdown and text input
-    // Use custom display names if configured, otherwise fall back to aliases or field names
     const getFieldDisplayName = (field: string) => {
       if (field === '__ALL_FIELDS__') {
         return 'Search all fields'
@@ -615,7 +484,6 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
     const selectedFieldDisplayName = getFieldDisplayName(selectedField)
 
-    // Use custom placeholder text if configured, otherwise use default format
     const getPlaceholderText = () => {
       if (!selectedField) {
         return 'Select a field first...'
@@ -627,7 +495,6 @@ export default function (props: AllWidgetProps<IMConfig>) {
         return 'Search all fields...'
       }
       if (props.config.placeholderText) {
-        // Replace {field} with the selected field's display name
         return props.config.placeholderText.replace('{field}', selectedFieldDisplayName)
       }
       return `Filter ${selectedFieldDisplayName}...`
@@ -659,6 +526,17 @@ export default function (props: AllWidgetProps<IMConfig>) {
           onKeyDown={handleKeyDown}
           disabled={!selectedField}
         />
+        {filterValue && (
+          <Button
+            icon
+            type="tertiary"
+            onClick={handleClearFilter}
+            title="Clear filter and return to initial extent"
+            style={{ marginLeft: '-30px', zIndex: 1 }}
+          >
+            <CloseOutlined size="s" />
+          </Button>
+        )}
         {props.config.selectFirstOnEnter && (
           <Button
             icon
@@ -671,17 +549,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
         )}
       </InputGroup>
     </div>
-  };
-
-  // Log render state
-  console.log('[FilterWidget] Render state', {
-    drawFilteredFeatures: props.config.drawFilteredFeatures,
-    selectFirstOnEnter: props.config.selectFirstOnEnter,
-    mapWidgetId: props.config.mapWidgetId,
-    willRenderMapComponent: !!((props.config.drawFilteredFeatures || props.config.selectFirstOnEnter) && props.config.mapWidgetId),
-    jimuMapViewState: !!jimuMapView,
-    jimuMapViewRef: !!jimuMapViewRef.current
-  })
+  }
 
   return (
     <div className="widget-get-map-coordinates jimu-widget p-2">
