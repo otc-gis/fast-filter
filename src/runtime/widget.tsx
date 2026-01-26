@@ -467,7 +467,42 @@ export default function (props: AllWidgetProps<IMConfig>) {
         return
       }
 
-      console.log('[FilterWidget] Querying for first feature', { layerTitle: layer.title })
+      // Get sort configuration from data source
+      let orderByFields: string[] = []
+      try {
+        // Try to get sort info from the data source's current query params
+        const currentQueryParams = ds.getCurrentQueryParams()
+        console.log('[FilterWidget] Current query params from data source', {
+          currentQueryParams,
+          hasOrderBy: !!currentQueryParams?.orderByFields
+        })
+
+        if (currentQueryParams?.orderByFields) {
+          orderByFields = currentQueryParams.orderByFields
+        }
+
+        // Also check if there's a configured sort on the data source
+        const dsConfig = ds.getDataSourceJson()
+        console.log('[FilterWidget] Data source config', {
+          dsConfig,
+          hasSortOptions: !!dsConfig?.sortOptions
+        })
+
+        if (!orderByFields.length && dsConfig?.sortOptions?.length > 0) {
+          // Convert sort options to orderByFields format: "fieldName ASC" or "fieldName DESC"
+          orderByFields = dsConfig.sortOptions.map((sort: any) => {
+            const direction = sort.order === 'desc' ? 'DESC' : 'ASC'
+            return `${sort.fieldName} ${direction}`
+          })
+        }
+      } catch (sortError) {
+        console.log('[FilterWidget] Could not get sort info:', sortError)
+      }
+
+      console.log('[FilterWidget] Querying for first feature', {
+        layerTitle: layer.title,
+        orderByFields
+      })
 
       // Query for the first matching feature
       const query = layer.createQuery()
@@ -475,6 +510,12 @@ export default function (props: AllWidgetProps<IMConfig>) {
       query.returnGeometry = true
       query.outFields = ['*']
       query.num = 1  // Only get the first result
+
+      // Apply sort order if configured
+      if (orderByFields.length > 0) {
+        query.orderByFields = orderByFields
+        console.log('[FilterWidget] Applied sort order to query', { orderByFields })
+      }
 
       const queryResult = await layer.queryFeatures(query)
 
