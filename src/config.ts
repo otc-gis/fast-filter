@@ -29,6 +29,7 @@ export interface Config {
   drawThreshold?: number
   mapWidgetId?: string
   searchAllFields?: boolean
+  selectFirstOnEnter?: boolean
 }
 
 export type IMConfig = ImmutableObject<Config>

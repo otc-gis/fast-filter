@@ -120,6 +120,14 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
     })
   }
 
+  // When the select first on enter toggle is changed, save it to the settings.
+  const selectFirstOnEnterChangeHandler = (evt) => {
+    props.onSettingChange({
+      id: props.id,
+      config: props.config.set('selectFirstOnEnter', evt.target.checked)
+    })
+  }
+
   return (
     <div>
       <div className="widget-setting-get-map-coordinates">
@@ -183,6 +191,35 @@ export default function (props: AllWidgetSettingProps<IMConfig>) {
                 <p style={{ fontSize: '12px', color: '#6a6a6a', margin: 0 }}>
                   Adds "Search all fields" to the dropdown. When selected, searches across all configured fields (comma-separated parsing disabled).
                 </p>
+              </SettingRow>
+            }
+          </SettingSection>
+        }
+
+        {props.useDataSources && props.useDataSources.length > 0 && props.config.filterFields && props.config.filterFields.length > 0 &&
+          <SettingSection
+            className="enter-behavior-section"
+            title="Enter Key Behavior"
+          >
+            <SettingRow label="Select first result on Enter:">
+              <Switch
+                checked={props.config.selectFirstOnEnter || false}
+                onChange={selectFirstOnEnterChangeHandler}
+              />
+            </SettingRow>
+            {props.config.selectFirstOnEnter &&
+              <SettingRow>
+                <p style={{ fontSize: '12px', color: '#6a6a6a', margin: 0 }}>
+                  When pressing Enter, automatically selects and zooms to the first matching feature.
+                </p>
+              </SettingRow>
+            }
+            {props.config.selectFirstOnEnter && !props.config.drawFilteredFeatures &&
+              <SettingRow flow="wrap" label="Select map widget:">
+                <MapWidgetSelector
+                  useMapWidgetIds={props.config.mapWidgetId ? [props.config.mapWidgetId] : []}
+                  onSelect={mapWidgetChangeHandler}
+                />
               </SettingRow>
             }
           </SettingSection>

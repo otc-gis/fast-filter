@@ -392,6 +392,164 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
+  // Handle Enter key press to select first result
+  const handleKeyDown = async (evt: React.KeyboardEvent) => {
+    console.log('[FilterWidget] handleKeyDown called', {
+      key: evt.key,
+      selectFirstOnEnter: props.config.selectFirstOnEnter,
+      filterValue,
+      selectedField,
+      hasDataSources: !!props.useDataSources?.length
+    })
+
+    if (evt.key !== 'Enter') {
+      console.log('[FilterWidget] Key is not Enter, ignoring')
+      return
+    }
+
+    if (!props.config.selectFirstOnEnter) {
+      console.log('[FilterWidget] selectFirstOnEnter is not enabled')
+      return
+    }
+
+    if (!filterValue) {
+      console.log('[FilterWidget] No filter value entered')
+      return
+    }
+
+    if (!selectedField) {
+      console.log('[FilterWidget] No field selected')
+      return
+    }
+
+    if (!props.useDataSources?.length) {
+      console.log('[FilterWidget] No data sources configured')
+      return
+    }
+
+    const currentMapView = jimuMapViewRef.current
+    console.log('[FilterWidget] Map view check', {
+      hasJimuMapViewRef: !!currentMapView,
+      hasView: !!currentMapView?.view,
+      mapWidgetId: props.config.mapWidgetId
+    })
+
+    if (!currentMapView?.view) {
+      console.log('[FilterWidget] No map view available for select first on Enter')
+      return
+    }
+
+    const dsManager = DataSourceManager.getInstance()
+    const useDataSource = props.useDataSources[0]
+    const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
+
+    if (!ds) {
+      console.log('[FilterWidget] Data source not found')
+      return
+    }
+
+    console.log('[FilterWidget] Data source found', { dsId: useDataSource.dataSourceId })
+
+    // Build the WHERE clause based on selected field
+    let whereClause: string
+    if (selectedField === '__ALL_FIELDS__') {
+      whereClause = buildAllFieldsWhereClause(filterValue, props.config.filterFields)
+    } else {
+      whereClause = buildWhereClause(filterValue, selectedField)
+    }
+
+    console.log('[FilterWidget] Built WHERE clause for Enter', { whereClause })
+
+    try {
+      const layer = ds.layer as __esri.FeatureLayer
+      if (!layer) {
+        console.log('[FilterWidget] No FeatureLayer found on data source')
+        return
+      }
+
+      console.log('[FilterWidget] Querying for first feature', { layerTitle: layer.title })
+
+      // Query for the first matching feature
+      const query = layer.createQuery()
+      query.where = whereClause
+      query.returnGeometry = true
+      query.outFields = ['*']
+      query.num = 1  // Only get the first result
+
+      const queryResult = await layer.queryFeatures(query)
+
+      console.log('[FilterWidget] Query result', {
+        featureCount: queryResult.features?.length || 0,
+        hasFeatures: !!queryResult.features?.length
+      })
+
+      if (queryResult.features && queryResult.features.length > 0) {
+        const firstFeature = queryResult.features[0]
+
+        console.log('[FilterWidget] First feature', {
+          hasGeometry: !!firstFeature.geometry,
+          geometryType: firstFeature.geometry?.type,
+          attributes: firstFeature.attributes
+        })
+
+        // Select the feature - open popup
+        console.log('[FilterWidget] Opening popup', {
+          hasPopup: !!currentMapView.view.popup,
+          popupType: typeof currentMapView.view.popup,
+          popupMethods: currentMapView.view.popup ? Object.keys(currentMapView.view.popup) : []
+        })
+
+        // Try different methods to open popup
+        const popupLocation = firstFeature.geometry.type === 'point'
+          ? firstFeature.geometry as __esri.Point
+          : (firstFeature.geometry as __esri.Polygon | __esri.Polyline).extent?.center
+
+        try {
+          // Method 1: Set properties directly
+          currentMapView.view.popup.features = [firstFeature]
+          currentMapView.view.popup.location = popupLocation
+          currentMapView.view.popup.visible = true
+          console.log('[FilterWidget] Popup opened via property assignment')
+        } catch (popupError) {
+          console.log('[FilterWidget] Could not open popup:', popupError)
+        }
+
+        // Select the feature in the data source
+        try {
+          const objectIdField = layer.objectIdField
+          const objectId = firstFeature.attributes[objectIdField]
+          console.log('[FilterWidget] Selecting feature in data source', { objectIdField, objectId })
+
+          // Select the record by its ID in the data source
+          ds.selectRecordsByIds([String(objectId)])
+          console.log('[FilterWidget] Feature selected in data source successfully')
+        } catch (selectError) {
+          console.error('[FilterWidget] Could not select feature:', selectError)
+        }
+
+        // Zoom to the feature
+        if (firstFeature.geometry) {
+          console.log('[FilterWidget] Zooming to feature')
+          if (firstFeature.geometry.type === 'point') {
+            await currentMapView.view.goTo({
+              target: firstFeature.geometry,
+              zoom: 15
+            })
+          } else {
+            await currentMapView.view.goTo(firstFeature.geometry.extent.expand(1.5))
+          }
+          console.log('[FilterWidget] Zoom complete')
+        }
+
+        console.log('[FilterWidget] Successfully selected first result on Enter', firstFeature)
+      } else {
+        console.log('[FilterWidget] No features found matching the query')
+      }
+    } catch (error) {
+      console.error('[FilterWidget] Error selecting first result:', error)
+    }
+  }
+
   // By default, if we have no filterFields configured, show a placeholder:
   let mainContent = <WidgetPlaceholder icon={alertIcon} message={defaultMessages.chooseAttribute} />
 
@@ -448,6 +606,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
           value={filterValue}
           placeholder={getPlaceholderText()}
           onChange={(e) => { textInputChangeHandler(e) }}
+          onKeyDown={handleKeyDown}
           disabled={!selectedField}
         />
       </InputGroup>
@@ -457,8 +616,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
   // Log render state
   console.log('[FilterWidget] Render state', {
     drawFilteredFeatures: props.config.drawFilteredFeatures,
+    selectFirstOnEnter: props.config.selectFirstOnEnter,
     mapWidgetId: props.config.mapWidgetId,
-    willRenderMapComponent: !!(props.config.drawFilteredFeatures && props.config.mapWidgetId),
+    willRenderMapComponent: !!((props.config.drawFilteredFeatures || props.config.selectFirstOnEnter) && props.config.mapWidgetId),
     jimuMapViewState: !!jimuMapView,
     jimuMapViewRef: !!jimuMapViewRef.current
   })
@@ -466,7 +626,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
   return (
     <div className="widget-get-map-coordinates jimu-widget p-2">
       {mainContent}
-      {props.config.drawFilteredFeatures && props.config.mapWidgetId && (
+      {(props.config.drawFilteredFeatures || props.config.selectFirstOnEnter) && props.config.mapWidgetId && (
         <JimuMapViewComponent
           useMapWidgetId={props.config.mapWidgetId}
           onActiveViewChange={onActiveViewChange}
