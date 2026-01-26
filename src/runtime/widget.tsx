@@ -218,10 +218,10 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
       // Create symbols based on geometry type
       const polygonSymbol = new SimpleFillSymbol({
-        color: [0, 122, 194, 0.3],
+        color: [250, 255, 0, 0.12],
         outline: {
-          color: [0, 122, 194, 1],
-          width: 2
+          color: [255, 0, 0, 1],
+          width: 3
         }
       })
 
