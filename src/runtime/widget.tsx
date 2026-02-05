@@ -18,11 +18,12 @@
   A copy of the license is available in the repository's
   LICENSE file.
 */
-import { type AllWidgetProps, jsx, type FeatureLayerDataSource, type SqlQueryParams, DataSourceManager, React } from 'jimu-core'
+import { type AllWidgetProps, jsx, type FeatureLayerDataSource, type SqlQueryParams, DataSourceManager, React, DataSourceComponent, type IMDataSourceInfo } from 'jimu-core'
 import type { IMConfig } from '../config'
 import { TextInput, WidgetPlaceholder, Select, Option, InputGroup, Button } from 'jimu-ui'
 import { SearchOutlined } from 'jimu-icons/outlined/editor/search'
 import { CloseOutlined } from 'jimu-icons/outlined/editor/close'
+import { PinEsriOutlined } from 'jimu-icons/outlined/gis/pin-esri'
 import { JimuMapViewComponent, type JimuMapView, loadArcGISJSAPIModules } from 'jimu-arcgis'
 
 import defaultMessages from './translations/default'
@@ -42,6 +43,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const [filterValue, setFilterValue] = useState<string>('')
   const [fieldAliases, setFieldAliases] = useState<{ [fieldName: string]: string }>({})
   const [jimuMapView, setJimuMapView] = useState<JimuMapView>(null)
+  const [hasSelectedFeatures, setHasSelectedFeatures] = useState<boolean>(false)
   const jimuMapViewRef = useRef<JimuMapView>(null)
   const initialExtentRef = useRef<__esri.Extent>(null)
 
@@ -323,12 +325,12 @@ export default function (props: AllWidgetProps<IMConfig>) {
       }
       ds.updateQueryParams(queryParams, props.id)
 
-      // Clear selection
-      try {
-        ds.clearSelection()
-      } catch (e) {
-        // Ignore if clearSelection is not available
-      }
+      // Clear selection           Try without clear selection
+      // try {
+      //   ds.clearSelection()
+      // } catch (e) {
+      //   // Ignore if clearSelection is not available
+      // }
     }
 
     // Clear filter graphics
@@ -403,12 +405,12 @@ export default function (props: AllWidgetProps<IMConfig>) {
         // Ignore sort errors, proceed without sorting
       }
 
-      // Query for the first matching feature
+      // Query for all matching features (with reasonable limit)
       const query = layer.createQuery()
       query.where = whereClause
       query.returnGeometry = true
       query.outFields = ['*']
-      query.num = 1
+      query.num = 1000 // Reasonable limit to prevent performance issues
 
       if (orderByFields.length > 0) {
         query.orderByFields = orderByFields
@@ -419,7 +421,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
       if (queryResult.features && queryResult.features.length > 0) {
         const firstFeature = queryResult.features[0]
 
-        // Open popup
+        // Open popup for first feature
         const popupLocation = firstFeature.geometry.type === 'point'
           ? firstFeature.geometry as __esri.Point
           : (firstFeature.geometry as __esri.Polygon | __esri.Polyline).extent?.center
@@ -432,7 +434,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
           // Ignore popup errors
         }
 
-        // Select the feature in the data source
+        // Select the first feature in the data source
         try {
           const objectIdField = layer.objectIdField
           const objectId = firstFeature.attributes[objectIdField]
@@ -441,15 +443,52 @@ export default function (props: AllWidgetProps<IMConfig>) {
           console.error('[FilterWidget] Could not select feature:', selectError)
         }
 
-        // Zoom to the feature
-        if (firstFeature.geometry) {
-          if (firstFeature.geometry.type === 'point') {
+        // Calculate combined extent of all features and zoom to it
+        let combinedExtent: __esri.Extent = null
+
+        queryResult.features.forEach(feature => {
+          if (feature.geometry) {
+            let featureExtent: __esri.Extent = null
+
+            if (feature.geometry.type === 'point') {
+              // For points, create a small extent around the point
+              const point = feature.geometry as __esri.Point
+              featureExtent = {
+                xmin: point.x,
+                xmax: point.x,
+                ymin: point.y,
+                ymax: point.y,
+                spatialReference: point.spatialReference
+              } as __esri.Extent
+            } else {
+              featureExtent = (feature.geometry as __esri.Polygon | __esri.Polyline).extent
+            }
+
+            if (featureExtent) {
+              if (!combinedExtent) {
+                combinedExtent = featureExtent.clone ? featureExtent.clone() : { ...featureExtent } as __esri.Extent
+              } else {
+                // Expand combined extent to include this feature
+                if (featureExtent.xmin < combinedExtent.xmin) combinedExtent.xmin = featureExtent.xmin
+                if (featureExtent.ymin < combinedExtent.ymin) combinedExtent.ymin = featureExtent.ymin
+                if (featureExtent.xmax > combinedExtent.xmax) combinedExtent.xmax = featureExtent.xmax
+                if (featureExtent.ymax > combinedExtent.ymax) combinedExtent.ymax = featureExtent.ymax
+              }
+            }
+          }
+        })
+
+        // Zoom to combined extent of all features
+        if (combinedExtent) {
+          // Check if it's essentially a single point (all features at same location)
+          const isPoint = combinedExtent.xmin === combinedExtent.xmax && combinedExtent.ymin === combinedExtent.ymax
+          if (isPoint) {
             await currentMapView.view.goTo({
-              target: firstFeature.geometry,
+              target: { x: combinedExtent.xmin, y: combinedExtent.ymin, spatialReference: combinedExtent.spatialReference },
               zoom: 15
             })
           } else {
-            await currentMapView.view.goTo(firstFeature.geometry.extent.expand(1.5))
+            await currentMapView.view.goTo(combinedExtent.expand ? combinedExtent.expand(1.5) : combinedExtent)
           }
         }
       }
@@ -469,6 +508,109 @@ export default function (props: AllWidgetProps<IMConfig>) {
   // Handle search button click
   const handleSearchButtonClick = async () => {
     await selectFirstResult()
+  }
+
+  // Handle data source info change to track selection state
+  const onDataSourceInfoChange = (info: IMDataSourceInfo) => {
+    const hasSelection = info?.selectedIds && info.selectedIds.length > 0
+    setHasSelectedFeatures(hasSelection)
+  }
+
+  // Auto-populate from selected feature
+  const handleAutoPopulateFromSelection = async () => {
+    if (!props.useDataSources?.length || !selectedField || selectedField === '__ALL_FIELDS__') {
+      return
+    }
+
+    const dsManager = DataSourceManager.getInstance()
+    const useDataSource = props.useDataSources[0]
+    const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
+
+    if (!ds) return
+
+    const selectedIds = ds.getSelectedRecordIds()
+    if (!selectedIds || selectedIds.length === 0) return
+
+    try {
+      const record = await ds.queryById(selectedIds[0])
+
+      if (record?.feature?.attributes) {
+        const fieldValue = record.feature.attributes[selectedField]
+
+        if (fieldValue !== null && fieldValue !== undefined) {
+          const valueAsString = String(fieldValue)
+          setFilterValue(valueAsString)
+
+          const whereClause = buildWhereClause(valueAsString, selectedField)
+          const queryParams: SqlQueryParams = { where: whereClause }
+          ds.updateQueryParams(queryParams, props.id)
+          drawFilteredFeatures(whereClause)
+
+          // Zoom to matching features (without changing selection)
+          const currentMapView = jimuMapViewRef.current
+          if (currentMapView?.view) {
+            const layer = ds.layer as __esri.FeatureLayer
+            if (layer) {
+              const query = layer.createQuery()
+              query.where = whereClause
+              query.returnGeometry = true
+              query.outFields = ['*']
+              query.num = 1000
+
+              const queryResult = await layer.queryFeatures(query)
+
+              if (queryResult.features?.length > 0) {
+                // Calculate combined extent of all features
+                let combinedExtent: __esri.Extent = null
+
+                queryResult.features.forEach(feature => {
+                  if (feature.geometry) {
+                    let featureExtent: __esri.Extent = null
+
+                    if (feature.geometry.type === 'point') {
+                      const point = feature.geometry as __esri.Point
+                      featureExtent = {
+                        xmin: point.x, xmax: point.x,
+                        ymin: point.y, ymax: point.y,
+                        spatialReference: point.spatialReference
+                      } as __esri.Extent
+                    } else {
+                      featureExtent = (feature.geometry as __esri.Polygon | __esri.Polyline).extent
+                    }
+
+                    if (featureExtent) {
+                      if (!combinedExtent) {
+                        combinedExtent = featureExtent.clone ? featureExtent.clone() : { ...featureExtent } as __esri.Extent
+                      } else {
+                        if (featureExtent.xmin < combinedExtent.xmin) combinedExtent.xmin = featureExtent.xmin
+                        if (featureExtent.ymin < combinedExtent.ymin) combinedExtent.ymin = featureExtent.ymin
+                        if (featureExtent.xmax > combinedExtent.xmax) combinedExtent.xmax = featureExtent.xmax
+                        if (featureExtent.ymax > combinedExtent.ymax) combinedExtent.ymax = featureExtent.ymax
+                      }
+                    }
+                  }
+                })
+
+                // Zoom to combined extent
+                if (combinedExtent) {
+                  const isPoint = combinedExtent.xmin === combinedExtent.xmax && combinedExtent.ymin === combinedExtent.ymax
+                  if (isPoint) {
+                    await currentMapView.view.goTo({
+                      target: { x: combinedExtent.xmin, y: combinedExtent.ymin, spatialReference: combinedExtent.spatialReference },
+                      zoom: 15
+                    })
+                  } else {
+                    await currentMapView.view.goTo(combinedExtent.expand ? combinedExtent.expand(1.5) : combinedExtent)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error('[FilterWidget] Error auto-populating from selection:', error)
+    }
   }
 
   // By default, if we have no filterFields configured, show a placeholder
@@ -547,7 +689,23 @@ export default function (props: AllWidgetProps<IMConfig>) {
             <SearchOutlined />
           </Button>
         )}
+        <Button
+          icon
+          type="tertiary"
+          onClick={handleAutoPopulateFromSelection}
+          disabled={!hasSelectedFeatures || !selectedField || selectedField === '__ALL_FIELDS__'}
+          title="Auto-populate from selected feature"
+        >
+          <PinEsriOutlined />
+        </Button>
       </InputGroup>
+      {props.useDataSources?.length > 0 && (
+        <DataSourceComponent
+          useDataSource={props.useDataSources[0]}
+          widgetId={props.id}
+          onDataSourceInfoChange={onDataSourceInfoChange}
+        />
+      )}
     </div>
   }
 
