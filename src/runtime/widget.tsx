@@ -53,6 +53,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const [filterCleared, setFilterCleared] = useState<boolean>(false)
   const [filteredFeatures, setFilteredFeatures] = useState<__esri.Graphic[]>([])
   const [currentFeatureIndex, setCurrentFeatureIndex] = useState<number>(-1)
+  const [hasSearched, setHasSearched] = useState<boolean>(false)
+  const [searchComplete, setSearchComplete] = useState<boolean>(false)
 
   // Load ArcGIS modules on mount
   useEffect(() => {
@@ -344,6 +346,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
     // Reset navigation state when filter text changes
     setFilteredFeatures([])
     setCurrentFeatureIndex(-1)
+    setHasSearched(false)
+    setSearchComplete(false)
 
     if (props.useDataSources?.length > 0 && selectedField) {
       const dsManager = DataSourceManager.getInstance()
@@ -373,6 +377,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
     // Reset navigation state when field changes
     setFilteredFeatures([])
     setCurrentFeatureIndex(-1)
+    setHasSearched(false)
+    setSearchComplete(false)
 
     if (props.useDataSources.length > 0) {
       const dsManager = DataSourceManager.getInstance()
@@ -414,6 +420,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
     // Reset navigation state
     setFilteredFeatures([])
     setCurrentFeatureIndex(-1)
+    setHasSearched(false)
+    setSearchComplete(false)
 
     // // Close popup
     // if (jimuMapViewRef.current?.view?.popup) {
@@ -446,6 +454,18 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
     const currentMapView = jimuMapViewRef.current
     if (!currentMapView?.view) {
+      return
+    }
+
+    // If search sequence complete, do nothing
+    if (searchComplete) {
+      return
+    }
+
+    // If already searched, zoom to first feature only and mark complete
+    if (hasSearched && filteredFeatures.length > 0) {
+      await navigateToFeature(0, filteredFeatures)
+      setSearchComplete(true)
       return
     }
 
@@ -569,10 +589,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
         // Zoom to combined extent of all features
         if (combinedExtent) {
-          // Capture extent before zooming (for clear button)
-          if (!preFilterExtentRef.current) {
-            preFilterExtentRef.current = currentMapView.view.extent.clone()
-          }
+          // Capture current extent before zooming (for clear button to return to)
+          preFilterExtentRef.current = currentMapView.view.extent.clone()
 
           // Check if it's essentially a single point (all features at same location)
           const isPoint = combinedExtent.xmin === combinedExtent.xmax && combinedExtent.ymin === combinedExtent.ymax
@@ -585,6 +603,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
             await currentMapView.view.goTo(combinedExtent.expand ? combinedExtent.expand(1.5) : combinedExtent)
           }
         }
+
+        // Mark as searched so next press zooms to first feature only
+        setHasSearched(true)
       }
     } catch (error) {
       console.error('[FilterWidget] Error selecting first result:', error)
@@ -691,10 +712,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
                 // Zoom to combined extent
                 if (combinedExtent) {
-                  // Capture extent before zooming (for clear button)
-                  if (!preFilterExtentRef.current) {
-                    preFilterExtentRef.current = currentMapView.view.extent.clone()
-                  }
+                  // Capture current extent before zooming (for clear button to return to)
+                  preFilterExtentRef.current = currentMapView.view.extent.clone()
 
                   const isPoint = combinedExtent.xmin === combinedExtent.xmax && combinedExtent.ymin === combinedExtent.ymax
                   if (isPoint) {
@@ -705,6 +724,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
                   } else {
                     await currentMapView.view.goTo(combinedExtent.expand ? combinedExtent.expand(1.5) : combinedExtent)
                   }
+
+                  // Mark as first search complete so next search zooms to first feature
+                  setHasSearched(true)
                 }
               }
             }
@@ -797,7 +819,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
           <Button
             icon
             onClick={handleSearchButtonClick}
-            disabled={!selectedField || !filterValue}
+            disabled={!selectedField || !filterValue || searchComplete}
             title="Select first result"
           >
             <SearchOutlined />
