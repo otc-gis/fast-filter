@@ -25,6 +25,8 @@ import { SearchOutlined } from 'jimu-icons/outlined/editor/search'
 import { CloseOutlined } from 'jimu-icons/outlined/editor/close'
 import { HomeOutlined } from 'jimu-icons/outlined/application/home'
 import { PinEsriOutlined } from 'jimu-icons/outlined/gis/pin-esri'
+import { LeftOutlined } from 'jimu-icons/outlined/directional/left'
+import { RightOutlined } from 'jimu-icons/outlined/directional/right'
 import { JimuMapViewComponent, type JimuMapView, loadArcGISJSAPIModules } from 'jimu-arcgis'
 
 import defaultMessages from './translations/default'
@@ -49,6 +51,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const initialExtentRef = useRef<__esri.Extent>(null)
   const preFilterExtentRef = useRef<__esri.Extent>(null)
   const [filterCleared, setFilterCleared] = useState<boolean>(false)
+  const [filteredFeatures, setFilteredFeatures] = useState<__esri.Graphic[]>([])
+  const [currentFeatureIndex, setCurrentFeatureIndex] = useState<number>(-1)
 
   // Load ArcGIS modules on mount
   useEffect(() => {
@@ -95,6 +99,69 @@ export default function (props: AllWidgetProps<IMConfig>) {
       setSelectedField(props.config.defaultField)
     }
   }, [props.config.defaultField, selectedField])
+
+  // Navigate to a specific feature by index
+  const navigateToFeature = async (index: number, features: __esri.Graphic[]) => {
+    if (!features || features.length === 0 || index < 0 || index >= features.length) {
+      return
+    }
+
+    const currentMapView = jimuMapViewRef.current
+    if (!currentMapView?.view) return
+
+    const feature = features[index]
+    setCurrentFeatureIndex(index)
+
+    // Update popup
+    const popupLocation = feature.geometry.type === 'point'
+      ? feature.geometry as __esri.Point
+      : (feature.geometry as __esri.Polygon | __esri.Polyline).extent?.center
+
+    try {
+      currentMapView.view.popup.features = [feature]
+      currentMapView.view.popup.location = popupLocation
+      currentMapView.view.popup.visible = true
+    } catch (e) {}
+
+    // Select the feature in data source
+    if (props.useDataSources?.length > 0) {
+      const dsManager = DataSourceManager.getInstance()
+      const ds = dsManager.getDataSource(props.useDataSources[0].dataSourceId) as FeatureLayerDataSource
+      const layer = ds?.layer as __esri.FeatureLayer
+      if (layer) {
+        const objectIdField = layer.objectIdField
+        const objectId = feature.attributes[objectIdField]
+        ds.selectRecordsByIds([String(objectId)])
+      }
+    }
+
+    // Zoom to feature
+    if (feature.geometry.type === 'point') {
+      await currentMapView.view.goTo({ target: feature.geometry, zoom: currentMapView.view.zoom })
+    } else {
+      const extent = (feature.geometry as __esri.Polygon | __esri.Polyline).extent
+      if (extent) {
+        await currentMapView.view.goTo(extent.expand ? extent.expand(1.5) : extent)
+      }
+    }
+  }
+
+  // Navigation button handlers
+  const handlePreviousFeature = async () => {
+    if (filteredFeatures.length === 0) return
+    const prevIndex = currentFeatureIndex > 0
+      ? currentFeatureIndex - 1
+      : filteredFeatures.length - 1  // Wrap to last
+    await navigateToFeature(prevIndex, filteredFeatures)
+  }
+
+  const handleNextFeature = async () => {
+    if (filteredFeatures.length === 0) return
+    const nextIndex = currentFeatureIndex < filteredFeatures.length - 1
+      ? currentFeatureIndex + 1
+      : 0  // Wrap to first
+    await navigateToFeature(nextIndex, filteredFeatures)
+  }
 
   // Handle map view activation
   const onActiveViewChange = (jmv: JimuMapView) => {
@@ -274,6 +341,10 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
     setFilterValue(value)
 
+    // Reset navigation state when filter text changes
+    setFilteredFeatures([])
+    setCurrentFeatureIndex(-1)
+
     if (props.useDataSources?.length > 0 && selectedField) {
       const dsManager = DataSourceManager.getInstance()
       const useDataSource = props.useDataSources[0]
@@ -298,6 +369,10 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const fieldSelectChangeHandler = (evt) => {
     setSelectedField(evt.target.value)
     setFilterValue('')
+
+    // Reset navigation state when field changes
+    setFilteredFeatures([])
+    setCurrentFeatureIndex(-1)
 
     if (props.useDataSources.length > 0) {
       const dsManager = DataSourceManager.getInstance()
@@ -335,6 +410,10 @@ export default function (props: AllWidgetProps<IMConfig>) {
       const filterGraphics = jimuMapViewRef.current.view.graphics.filter(g => g.attributes?.isFilterHighlight)
       filterGraphics.forEach(g => jimuMapViewRef.current.view.graphics.remove(g))
     }
+
+    // Reset navigation state
+    setFilteredFeatures([])
+    setCurrentFeatureIndex(-1)
 
     // // Close popup
     // if (jimuMapViewRef.current?.view?.popup) {
@@ -423,6 +502,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
       const queryResult = await layer.queryFeatures(query)
 
+      // Store filtered features for navigation buttons
+      const features = queryResult.features || []
+      setFilteredFeatures(features)
+      setCurrentFeatureIndex(features.length > 0 ? 0 : -1)
+
       if (queryResult.features && queryResult.features.length > 0) {
         const firstFeature = queryResult.features[0]
 
@@ -507,12 +591,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
-  // Handle Enter key press to select first result
+  // Handle Enter key to search
   const handleKeyDown = async (evt: React.KeyboardEvent) => {
-    if (evt.key !== 'Enter' || !props.config.selectFirstOnEnter) {
-      return
+    if (evt.key === 'Enter' && props.config.selectFirstOnEnter) {
+      await selectFirstResult()
     }
-    await selectFirstResult()
   }
 
   // Handle search button click
@@ -568,6 +651,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
               query.num = 1000
 
               const queryResult = await layer.queryFeatures(query)
+
+              // Store filtered features for navigation buttons
+              const features = queryResult.features || []
+              setFilteredFeatures(features)
+              setCurrentFeatureIndex(features.length > 0 ? 0 : -1)
 
               if (queryResult.features?.length > 0) {
                 // Calculate combined extent of all features
@@ -724,6 +812,27 @@ export default function (props: AllWidgetProps<IMConfig>) {
         >
           <PinEsriOutlined />
         </Button>
+        {filteredFeatures.length > 1 && (
+          <>
+            <Button
+              icon
+              onClick={handlePreviousFeature}
+              title="Previous feature"
+            >
+              <LeftOutlined />
+            </Button>
+            <span style={{ fontSize: '12px', minWidth: '50px', textAlign: 'center', alignSelf: 'center' }}>
+              {currentFeatureIndex + 1} / {filteredFeatures.length}
+            </span>
+            <Button
+              icon
+              onClick={handleNextFeature}
+              title="Next feature"
+            >
+              <RightOutlined />
+            </Button>
+          </>
+        )}
       </InputGroup>
       {props.useDataSources?.length > 0 && (
         <DataSourceComponent
