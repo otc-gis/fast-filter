@@ -143,7 +143,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
     } else {
       const extent = (feature.geometry as __esri.Polygon | __esri.Polyline).extent
       if (extent) {
-        await currentMapView.view.goTo(extent.expand ? extent.expand(1.5) : extent)
+        // Clone extent before expanding to avoid mutating the original feature extent
+        const targetExtent = extent.clone ? extent.clone() : extent
+        await currentMapView.view.goTo(targetExtent.expand ? targetExtent.expand(1.5) : targetExtent)
       }
     }
   }
