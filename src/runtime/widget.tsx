@@ -23,6 +23,7 @@ import type { IMConfig } from '../config'
 import { TextInput, WidgetPlaceholder, Select, Option, InputGroup, Button } from 'jimu-ui'
 import { SearchOutlined } from 'jimu-icons/outlined/editor/search'
 import { CloseOutlined } from 'jimu-icons/outlined/editor/close'
+import { HomeOutlined } from 'jimu-icons/outlined/application/home'
 import { PinEsriOutlined } from 'jimu-icons/outlined/gis/pin-esri'
 import { JimuMapViewComponent, type JimuMapView, loadArcGISJSAPIModules } from 'jimu-arcgis'
 
@@ -46,6 +47,8 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const [hasSelectedFeatures, setHasSelectedFeatures] = useState<boolean>(false)
   const jimuMapViewRef = useRef<JimuMapView>(null)
   const initialExtentRef = useRef<__esri.Extent>(null)
+  const preFilterExtentRef = useRef<__esri.Extent>(null)
+  const [filterCleared, setFilterCleared] = useState<boolean>(false)
 
   // Load ArcGIS modules on mount
   useEffect(() => {
@@ -266,6 +269,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
   const textInputChangeHandler = (evt) => {
     const value = evt.target.value
+    if (value && filterCleared) {
+      setFilterCleared(false)
+    }
     setFilterValue(value)
 
     if (props.useDataSources?.length > 0 && selectedField) {
@@ -310,27 +316,18 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   }
 
-  // Clear filter, textbox, and return to initial extent
+  // Clear filter and return to pre-filter extent (X button)
   const handleClearFilter = async () => {
     setFilterValue('')
+    setFilterCleared(true)
 
     if (props.useDataSources?.length > 0) {
       const dsManager = DataSourceManager.getInstance()
       const useDataSource = props.useDataSources[0]
       const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource
 
-      // Reset the filter
-      const queryParams: SqlQueryParams = {
-        where: '1=1'
-      }
+      const queryParams: SqlQueryParams = { where: '1=1' }
       ds.updateQueryParams(queryParams, props.id)
-
-      // Clear selection           Try without clear selection
-      // try {
-      //   ds.clearSelection()
-      // } catch (e) {
-      //   // Ignore if clearSelection is not available
-      // }
     }
 
     // Clear filter graphics
@@ -339,16 +336,24 @@ export default function (props: AllWidgetProps<IMConfig>) {
       filterGraphics.forEach(g => jimuMapViewRef.current.view.graphics.remove(g))
     }
 
-    // Close popup
-    if (jimuMapViewRef.current?.view?.popup) {
-      try {
-        jimuMapViewRef.current.view.popup.visible = false
-      } catch (e) {
-        // Ignore popup errors
-      }
-    }
+    // // Close popup
+    // if (jimuMapViewRef.current?.view?.popup) {
+    //   try {
+    //     jimuMapViewRef.current.view.popup.visible = false
+    //   } catch (e) {}
+    // }
 
-    // Return to initial extent
+    // Return to pre-filter extent (not initial)
+    if (jimuMapViewRef.current?.view && preFilterExtentRef.current) {
+      await jimuMapViewRef.current.view.goTo(preFilterExtentRef.current)
+    }
+  }
+
+  // Return to initial extent (Home button)
+  const handleReturnToInitialExtent = async () => {
+    setFilterCleared(false)
+    preFilterExtentRef.current = null
+
     if (jimuMapViewRef.current?.view && initialExtentRef.current) {
       await jimuMapViewRef.current.view.goTo(initialExtentRef.current)
     }
@@ -480,6 +485,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
         // Zoom to combined extent of all features
         if (combinedExtent) {
+          // Capture extent before zooming (for clear button)
+          if (!preFilterExtentRef.current) {
+            preFilterExtentRef.current = currentMapView.view.extent.clone()
+          }
+
           // Check if it's essentially a single point (all features at same location)
           const isPoint = combinedExtent.xmin === combinedExtent.xmax && combinedExtent.ymin === combinedExtent.ymax
           if (isPoint) {
@@ -593,6 +603,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
                 // Zoom to combined extent
                 if (combinedExtent) {
+                  // Capture extent before zooming (for clear button)
+                  if (!preFilterExtentRef.current) {
+                    preFilterExtentRef.current = currentMapView.view.extent.clone()
+                  }
+
                   const isPoint = combinedExtent.xmin === combinedExtent.xmax && combinedExtent.ymin === combinedExtent.ymax
                   if (isPoint) {
                     await currentMapView.view.goTo({
@@ -673,10 +688,21 @@ export default function (props: AllWidgetProps<IMConfig>) {
             icon
             type="tertiary"
             onClick={handleClearFilter}
-            title="Clear filter and return to initial extent"
+            title="Clear filter and return to previous extent"
             style={{ marginLeft: '-30px', zIndex: 1 }}
           >
             <CloseOutlined size="s" />
+          </Button>
+        )}
+        {!filterValue && filterCleared && (
+          <Button
+            icon
+            type="tertiary"
+            onClick={handleReturnToInitialExtent}
+            title="Return to initial extent"
+            style={{ marginLeft: '-30px', zIndex: 1 }}
+          >
+            <HomeOutlined size="s" />
           </Button>
         )}
         {props.config.selectFirstOnEnter && (
