@@ -43,6 +43,7 @@ import { HomeOutlined } from "jimu-icons/outlined/application/home";
 import { PinEsriOutlined } from "jimu-icons/outlined/gis/pin-esri";
 import { LeftOutlined } from "jimu-icons/outlined/directional/left";
 import { RightOutlined } from "jimu-icons/outlined/directional/right";
+import { ArrowUndoOutlined } from "jimu-icons/outlined/directional/arrow-undo";
 import {
   JimuMapViewComponent,
   type JimuMapView,
@@ -80,6 +81,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
   const [currentFeatureIndex, setCurrentFeatureIndex] = useState<number>(-1);
   const [hasSearched, setHasSearched] = useState<boolean>(false);
   const [searchComplete, setSearchComplete] = useState<boolean>(false);
+  const [hasNavigated, setHasNavigated] = useState<boolean>(false);
 
   // Load ArcGIS modules on mount
   useEffect(() => {
@@ -493,10 +495,9 @@ export default function (props: AllWidgetProps<IMConfig>) {
     }
   };
 
-  // Clear filter and return to pre-filter extent (X button)
-  const handleClearFilter = async () => {
+  // Clear filter text only (X button in TextInput)
+  const handleClearFilter = () => {
     setFilterValue("");
-    setFilterCleared(true);
 
     if (props.useDataSources?.length > 0) {
       const dsManager = DataSourceManager.getInstance();
@@ -524,27 +525,55 @@ export default function (props: AllWidgetProps<IMConfig>) {
     setCurrentFeatureIndex(-1);
     setHasSearched(false);
     setSearchComplete(false);
-
-    // // Close popup
-    // if (jimuMapViewRef.current?.view?.popup) {
-    //   try {
-    //     jimuMapViewRef.current.view.popup.visible = false
-    //   } catch (e) {}
-    // }
-
-    // Return to pre-filter extent (not initial)
-    if (jimuMapViewRef.current?.view && preFilterExtentRef.current) {
-      await jimuMapViewRef.current.view.goTo(preFilterExtentRef.current);
-    }
   };
 
-  // Return to initial extent (Home button)
-  const handleReturnToInitialExtent = async () => {
-    setFilterCleared(false);
-    preFilterExtentRef.current = null;
+  // Back button: first press returns to pre-filter extent, second press returns to initial extent
+  const handleBackButton = async () => {
+    if (!filterCleared) {
+      // First press: clear filter and return to pre-filter extent
+      setFilterValue("");
+      setFilterCleared(true);
 
-    if (jimuMapViewRef.current?.view && initialExtentRef.current) {
-      await jimuMapViewRef.current.view.goTo(initialExtentRef.current);
+      if (props.useDataSources?.length > 0) {
+        const dsManager = DataSourceManager.getInstance();
+        const useDataSource = props.useDataSources[0];
+        const ds: FeatureLayerDataSource = dsManager.getDataSource(
+          useDataSource.dataSourceId,
+        ) as FeatureLayerDataSource;
+
+        const queryParams: SqlQueryParams = { where: "1=1" };
+        ds.updateQueryParams(queryParams, props.id);
+      }
+
+      // Clear filter graphics
+      if (jimuMapViewRef.current?.view?.graphics) {
+        const filterGraphics = jimuMapViewRef.current.view.graphics.filter(
+          (g) => g.attributes?.isFilterHighlight,
+        );
+        filterGraphics.forEach((g) =>
+          jimuMapViewRef.current.view.graphics.remove(g),
+        );
+      }
+
+      // Reset navigation state
+      setFilteredFeatures([]);
+      setCurrentFeatureIndex(-1);
+      setHasSearched(false);
+      setSearchComplete(false);
+
+      // Return to pre-filter extent
+      if (jimuMapViewRef.current?.view && preFilterExtentRef.current) {
+        await jimuMapViewRef.current.view.goTo(preFilterExtentRef.current);
+      }
+    } else {
+      // Second press: return to initial extent
+      setFilterCleared(false);
+      setHasNavigated(false);
+      preFilterExtentRef.current = null;
+
+      if (jimuMapViewRef.current?.view && initialExtentRef.current) {
+        await jimuMapViewRef.current.view.goTo(initialExtentRef.current);
+      }
     }
   };
 
@@ -709,8 +738,10 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
         // Zoom to combined extent of all features
         if (combinedExtent) {
-          // Capture current extent before zooming (for clear button to return to)
+          // Capture current extent before zooming (for back button to return to)
           preFilterExtentRef.current = currentMapView.view.extent.clone();
+          setHasNavigated(true);
+          setFilterCleared(false);
 
           // Check if it's essentially a single point (all features at same location)
           const isPoint =
@@ -858,9 +889,11 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
                 // Zoom to combined extent
                 if (combinedExtent) {
-                  // Capture current extent before zooming (for clear button to return to)
+                  // Capture current extent before zooming (for back button to return to)
                   preFilterExtentRef.current =
                     currentMapView.view.extent.clone();
+                  setHasNavigated(true);
+                  setFilterCleared(false);
 
                   const isPoint =
                     combinedExtent.xmin === combinedExtent.xmax &&
@@ -939,7 +972,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
 
     mainContent = (
       <div>
-        <InputGroup>
+        <InputGroup style={{ gap: "2px" }}>
           <Select
             value={selectedField}
             onChange={fieldSelectChangeHandler}
@@ -971,21 +1004,10 @@ export default function (props: AllWidgetProps<IMConfig>) {
               icon
               type="tertiary"
               onClick={handleClearFilter}
-              title="Clear filter and return to previous extent"
+              title="Clear filter text"
               style={{ marginLeft: "-30px", zIndex: 1 }}
             >
               <CloseOutlined size="s" />
-            </Button>
-          )}
-          {!filterValue && filterCleared && (
-            <Button
-              icon
-              type="tertiary"
-              onClick={handleReturnToInitialExtent}
-              title="Return to initial extent"
-              style={{ marginLeft: "-30px", zIndex: 1 }}
-            >
-              <HomeOutlined size="s" />
             </Button>
           )}
           {props.config.selectFirstOnEnter && (
@@ -1012,6 +1034,19 @@ export default function (props: AllWidgetProps<IMConfig>) {
           >
             <PinEsriOutlined />
           </Button>
+          {hasNavigated && (
+            <Button
+              icon
+              onClick={handleBackButton}
+              title={
+                filterCleared
+                  ? "Return to initial extent"
+                  : "Clear filter and return to previous extent"
+              }
+            >
+              {filterCleared ? <HomeOutlined /> : <ArrowUndoOutlined />}
+            </Button>
+          )}
           {filteredFeatures.length > 1 && (
             <>
               <Button
