@@ -1062,6 +1062,7 @@ export default function (props: AllWidgetProps<IMConfig>) {
                   minWidth: "50px",
                   textAlign: "center",
                   alignSelf: "center",
+                  color: "white"
                   backgroundColor: "#2d2d2d",
                   display: "flex",
                   alignItems: "center",
