@@ -18,7 +18,7 @@
   LICENSE file.
 */
 export default {
-  _widgetLabel: 'Filter Feature Layer',
+  _widgetLabel: 'Fast Filter',
   filterLayer: 'Filter layer',
   chooseAttribute: 'Please choose a filter attribute.'
 }

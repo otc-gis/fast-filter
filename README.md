@@ -1,31 +1,20 @@
-# Filter feature layer
+# Fast Filter
 
-This widget demonstrates how to filter a feature layer data source programmatically.
+Fast Filter is an ArcGIS Experience Builder 1.18 widget for interactively querying **one feature layer**. Configure multiple string fields from that layer, enter a search value, and view matching query results on the map as the filter is applied.
 
-## How to use the sample
+## Installation
 
-Clone the [sample repo](https://github.com/esri/arcgis-experience-builder-sdk-resources) and copy this widget's folder (within `widgets`) to the `client/your-extensions/widgets` folder of your Experience Builder installation.
+Copy this folder into `client/your-extensions/widgets/` in an Experience Builder Developer Edition installation, restart the client, and build/deploy the experience using the ExB client workflow.
 
-## How it works
+## Configuration and use
 
-In `setting.tsx`, the data source and attribute property to filter on is chosen.
+1. Add Fast Filter to the experience and select the map/data source containing the feature layer.
+2. Choose one feature layer and configure one or more of its string fields as searchable filter fields.
+3. Optionally choose a default field and configure the available map-result behavior in the widget settings.
+4. In the running experience, enter a search value to apply the query interactively. Matching results can be displayed on the map as the query updates.
 
-In `widget.tsx`, a instance of `DataSourceManager` is obtained using `DataSourceManager.getInstance()`. Then the `DataSourceManager` instance is used to get the `FeatureLayerDataSource` (the one that was chosen in the settings panel) using the `getDataSource()` function. Finally, the `SqlQueryParams` for the filter are built based on what the user typed into the input box, and `updateQueryParams()` is called to filter the features.
+This is a single-layer filter; it does not search or filter multiple feature layers. Only string fields are supported for the configured search fields.
 
-```js
-// First get the DataSourceManager instance
-const dsManager = DataSourceManager.getInstance();
+## Attribution and license
 
-// Get the data source using useDataSource.dataSourceId
-const useDataSource = props.useDataSources[0];
-const ds: FeatureLayerDataSource = dsManager.getDataSource(useDataSource.dataSourceId) as FeatureLayerDataSource;
-
-// Build the queryParams, with the configured filterField and the value
-// that has been typed into the TextInput by the user
-const queryParams: SqlQueryParams = {
-  where: `${props.config.filterField} LIKE '%${evt.target.value}%'`
-};
-
-// Filter the data source using updateQueryParams function.
-ds.updateQueryParams(queryParams, props.id);
-```
+This widget is derived from Esri sample code. Original author attribution is retained in `manifest.json`; retain applicable source notices and the Apache License 2.0 terms when redistributing.
